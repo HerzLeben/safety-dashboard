@@ -115,6 +115,11 @@
       <ul class="bars" id="bySymptom"></ul>
       <div class="sum" id="symptomSum"></div>
     </section>
+    <section class="card">
+      <h2>年代ごとの件数（若い順）</h2>
+      <ul class="bars" id="byAge"></ul>
+      <div class="sum" id="ageSum"></div>
+    </section>
   </div>
 </main>
 
@@ -158,6 +163,8 @@ function toReports(text) {
     date: (r[idx('報告日')] || '').trim(),
     symptom: (r[idx('症状')] || '').trim(),
     severity: (r[idx('重さ')] || '').trim(),
+    // 年代の列は必須にしない（列がない CSV でも、これまでの表示はそのまま出す）
+    age: header.includes('年代') ? (r[idx('年代')] || '').trim() : '',
   }));
 }
 
@@ -175,20 +182,34 @@ function monthRange(reports) {
   return out;
 }
 
-function summarize(reports, months) {
+// 年代を若い順に並べるための数。「10歳未満」は10代の前、数字のない値（不明など）と空欄は最後。
+function ageOrder(age) {
+  const m = age.match(/\d+/);
+  if (!m) return Infinity;
+  return Number(m[0]) - (/未満/.test(age) ? 0.5 : 0);
+}
+
+function ageRange(reports) {
+  return [...new Set(reports.map(r => r.age))].sort((a, b) =>
+    ageOrder(a) - ageOrder(b) || (a === '') - (b === '') || a.localeCompare(b, 'ja'));
+}
+
+function summarize(reports, months, ages) {
   const byMonth = new Map(months.map(m => [m, 0]));
   const symptomCount = new Map();
+  const byAge = new Map(ages.map(a => [a, 0]));
   for (const r of reports) {
     const m = r.date.slice(0, 7);
     byMonth.set(m, (byMonth.get(m) || 0) + 1);
     symptomCount.set(r.symptom, (symptomCount.get(r.symptom) || 0) + 1);
+    byAge.set(r.age, (byAge.get(r.age) || 0) + 1);
   }
   const bySymptom = [...symptomCount].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ja'));
-  return { total: reports.length, byMonth: [...byMonth], bySymptom };
+  return { total: reports.length, byMonth: [...byMonth], bySymptom, byAge: [...byAge] };
 }
 
 // ---- 画面 ----
-const state = { reports: null, months: [], seriousOnly: false };
+const state = { reports: null, months: [], ages: [], seriousOnly: false };
 const $ = id => document.getElementById(id);
 
 function monthLabel(m) {
@@ -223,13 +244,15 @@ function renderBars(list, entries, labelFn) {
 function render() {
   if (!state.reports) return;
   const shown = state.seriousOnly ? state.reports.filter(r => r.severity === '重篤') : state.reports;
-  const s = summarize(shown, state.months);
+  const s = summarize(shown, state.months, state.ages);
   $('total').textContent = s.total;
   renderBars($('byMonth'), s.byMonth, monthLabel);
   renderBars($('bySymptom'), s.bySymptom, k => k || '（症状なし）');
+  renderBars($('byAge'), s.byAge, k => k || '（年代なし）');
   const sum = arr => arr.reduce((a, e) => a + e[1], 0);
   $('monthSum').textContent = '合計 ' + sum(s.byMonth) + '件';
   $('symptomSum').textContent = '合計 ' + sum(s.bySymptom) + '件';
+  $('ageSum').textContent = '合計 ' + sum(s.byAge) + '件';
   $('status').className = 'status';
   $('status').textContent = state.seriousOnly
     ? '重篤の報告だけを表示中（全 ' + state.reports.length + '件のうち）'
@@ -256,6 +279,7 @@ $('file').addEventListener('change', e => {
     try {
       state.reports = toReports(reader.result);
       state.months = monthRange(state.reports);
+      state.ages = ageRange(state.reports);
       $('serious').disabled = false;
       render();
     } catch (err) {
