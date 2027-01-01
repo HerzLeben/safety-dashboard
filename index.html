@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HLB-01 副作用の報告ダッシュボード</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f6f6f4;
+    --surface-1: #ffffff;
+    --border: #e2e2de;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --series-1: #257de0;
+    --track: #eeeeea;
+    --accent-on: #191919;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #111111;
+      --surface-1: #191919;
+      --border: #2e2e2e;
+      --text-primary: #efefef;
+      --text-secondary: #9c9c9c;
+      --series-1: #338ced;
+      --track: #262626;
+      --accent-on: #efefef;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
+    font-size: 16px;
+    line-height: 1.6;
+  }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 24px 48px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  .note { color: var(--text-secondary); font-size: 14px; margin: 0 0 24px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 8px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    font: inherit; font-size: 15px; font-weight: 600;
+    padding: 8px 18px; border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-1); color: var(--text-primary);
+    cursor: pointer;
+  }
+  .btn:hover { border-color: var(--text-secondary); }
+  .btn:focus-visible, .file-label:focus-within { outline: 2px solid var(--series-1); outline-offset: 2px; }
+  .btn[aria-pressed="true"] { background: var(--accent-on); color: var(--surface-1); border-color: var(--accent-on); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .file-label input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .file-name { color: var(--text-secondary); font-size: 14px; }
+  .status { min-height: 1.6em; font-size: 14px; color: var(--text-secondary); margin: 0 0 20px; }
+  .status.error { color: #c0392b; font-weight: 600; }
+  .empty {
+    background: var(--surface-1); border: 1px dashed var(--border); border-radius: 12px;
+    padding: 48px 24px; text-align: center; color: var(--text-secondary);
+  }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 20px 24px; }
+  .card.total { grid-column: 1 / -1; }
+  .card h2 { font-size: 15px; font-weight: 600; margin: 0 0 12px; color: var(--text-secondary); }
+  .hero { font-size: 56px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .hero small { font-size: 18px; font-weight: 600; margin-left: 4px; color: var(--text-secondary); }
+  .bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  .bar-row {
+    display: grid; grid-template-columns: 7.5em 1fr 3em; align-items: center; gap: 10px;
+    padding: 4px 0; border-radius: 4px;
+  }
+  .bar-row:hover { background: var(--track); }
+  .bar-label { font-size: 14px; white-space: nowrap; }
+  .bar-track { height: 18px; }
+  .bar { height: 100%; background: var(--series-1); border-radius: 0 4px 4px 0; min-width: 0; }
+  .bar-value { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sum { margin-top: 10px; font-size: 13px; color: var(--text-secondary); text-align: right; }
+  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>HLB-01 副作用の報告</h1>
+  <p class="note">この薬と報告は、連載のために作った架空のものです。ファイルはこのブラウザの中だけで読み、外には送りません。</p>
+
+  <div class="controls">
+    <label class="btn file-label">
+      CSV を選ぶ
+      <input type="file" id="file" accept=".csv,text/csv">
+    </label>
+    <button type="button" class="btn" id="serious" aria-pressed="false" disabled>重篤だけ</button>
+    <span class="file-name" id="fileName"></span>
+  </div>
+  <p class="status" id="status" role="status"></p>
+
+  <div id="empty" class="empty">CSV を選んでください</div>
+
+  <div id="dash" class="grid" hidden>
+    <section class="card total">
+      <h2>総件数</h2>
+      <div class="hero"><span id="total">0</span><small>件</small></div>
+    </section>
+    <section class="card">
+      <h2>月ごとの件数（古い月から）</h2>
+      <ul class="bars" id="byMonth"></ul>
+      <div class="sum" id="monthSum"></div>
+    </section>
+    <section class="card">
+      <h2>症状ごとの件数（多い順）</h2>
+      <ul class="bars" id="bySymptom"></ul>
+      <div class="sum" id="symptomSum"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+'use strict';
+
+// ---- CSV の読み取り ----
+function parseCSV(text) {
+  text = text.replace(/^﻿/, '');
+  const rows = [];
+  let row = [], field = '', inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQuotes) {
+      if (c === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; }
+        else inQuotes = false;
+      } else field += c;
+    } else if (c === '"') inQuotes = true;
+    else if (c === ',') { row.push(field); field = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(field); rows.push(row); row = []; field = '';
+    } else field += c;
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row); }
+  return rows.filter(r => r.some(v => v.trim() !== ''));
+}
+
+const REQUIRED = ['報告日', '症状', '重さ'];
+
+function toReports(text) {
+  const rows = parseCSV(text);
+  if (rows.length === 0) throw new Error('CSV の中身が空です。');
+  const header = rows[0].map(h => h.trim());
+  const missing = REQUIRED.filter(name => !header.includes(name));
+  if (missing.length) throw new Error('CSV に「' + missing.join('」「') + '」の列がありません。1行目の列の名前を確かめてください。');
+  if (rows.length === 1) throw new Error('報告が0件のファイルです');
+  const idx = name => header.indexOf(name);
+  return rows.slice(1).map(r => ({
+    date: (r[idx('報告日')] || '').trim(),
+    symptom: (r[idx('症状')] || '').trim(),
+    severity: (r[idx('重さ')] || '').trim(),
+  }));
+}
+
+// ---- 集計 ----
+function monthRange(reports) {
+  const months = reports.map(r => r.date.slice(0, 7)).filter(m => /^\d{4}-\d{2}$/.test(m)).sort();
+  if (!months.length) return [];
+  const out = [];
+  let [y, m] = months[0].split('-').map(Number);
+  const [ey, em] = months[months.length - 1].split('-').map(Number);
+  while (y < ey || (y === ey && m <= em)) {
+    out.push(y + '-' + String(m).padStart(2, '0'));
+    if (++m > 12) { m = 1; y++; }
+  }
+  return out;
+}
+
+function summarize(reports, months) {
+  const byMonth = new Map(months.map(m => [m, 0]));
+  const symptomCount = new Map();
+  for (const r of reports) {
+    const m = r.date.slice(0, 7);
+    byMonth.set(m, (byMonth.get(m) || 0) + 1);
+    symptomCount.set(r.symptom, (symptomCount.get(r.symptom) || 0) + 1);
+  }
+  const bySymptom = [...symptomCount].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ja'));
+  return { total: reports.length, byMonth: [...byMonth], bySymptom };
+}
+
+// ---- 画面 ----
+const state = { reports: null, months: [], seriousOnly: false };
+const $ = id => document.getElementById(id);
+
+function monthLabel(m) {
+  const [y, mo] = m.split('-');
+  return /^\d{4}$/.test(y) ? y + '年' + Number(mo) + '月' : (m || '（日付なし）');
+}
+
+function renderBars(list, entries, labelFn) {
+  const max = Math.max(1, ...entries.map(e => e[1]));
+  list.replaceChildren(...entries.map(([key, n]) => {
+    const li = document.createElement('li');
+    li.className = 'bar-row';
+    li.title = labelFn(key) + '：' + n + '件';
+    const label = document.createElement('span');
+    label.className = 'bar-label';
+    label.textContent = labelFn(key);
+    const track = document.createElement('span');
+    track.className = 'bar-track';
+    const bar = document.createElement('span');
+    bar.className = 'bar';
+    bar.style.display = 'block';
+    bar.style.width = (n / max * 100) + '%';
+    track.appendChild(bar);
+    const value = document.createElement('span');
+    value.className = 'bar-value';
+    value.textContent = n;
+    li.append(label, track, value);
+    return li;
+  }));
+}
+
+function render() {
+  if (!state.reports) return;
+  const shown = state.seriousOnly ? state.reports.filter(r => r.severity === '重篤') : state.reports;
+  const s = summarize(shown, state.months);
+  $('total').textContent = s.total;
+  renderBars($('byMonth'), s.byMonth, monthLabel);
+  renderBars($('bySymptom'), s.bySymptom, k => k || '（症状なし）');
+  const sum = arr => arr.reduce((a, e) => a + e[1], 0);
+  $('monthSum').textContent = '合計 ' + sum(s.byMonth) + '件';
+  $('symptomSum').textContent = '合計 ' + sum(s.bySymptom) + '件';
+  $('status').className = 'status';
+  $('status').textContent = state.seriousOnly
+    ? '重篤の報告だけを表示中（全 ' + state.reports.length + '件のうち）'
+    : 'すべての報告を表示中';
+  $('empty').hidden = true;
+  $('dash').hidden = false;
+}
+
+function showError(msg) {
+  state.reports = null;
+  $('dash').hidden = true;
+  $('empty').hidden = false;
+  $('serious').disabled = true;
+  $('status').className = 'status error';
+  $('status').textContent = msg;
+}
+
+$('file').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  $('fileName').textContent = file.name;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      state.reports = toReports(reader.result);
+      state.months = monthRange(state.reports);
+      $('serious').disabled = false;
+      render();
+    } catch (err) {
+      showError(err.message);
+    }
+  };
+  reader.onerror = () => showError('ファイルを読めませんでした。');
+  reader.readAsText(file, 'UTF-8');
+  e.target.value = '';
+});
+
+$('serious').addEventListener('click', () => {
+  state.seriousOnly = !state.seriousOnly;
+  $('serious').setAttribute('aria-pressed', String(state.seriousOnly));
+  render();
+});
+</script>
+</body>
+</html>
